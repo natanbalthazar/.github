@@ -20,6 +20,10 @@ on:
         description: "Nível mínimo que faz o pnpm audit falhar (low, moderate, high, critical) ou 'off'."
         type: string
         default: high
+      env-file:
+        description: "Arquivo do repo com variáveis de ambiente FALSAS para o CI (ex.: .env.ci). Nunca segredos reais."
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -45,6 +49,12 @@ jobs:
           node-version: ${{ inputs.node-version }}
           cache: pnpm
           cache-dependency-path: ${{ inputs.working-directory }}/pnpm-lock.yaml
+
+      - name: Carregar variáveis do CI
+        if: inputs.env-file != ''
+        env:
+          ENV_FILE: ${{ inputs.env-file }}
+        run: grep -vE '^\s*(#|$)' "$ENV_FILE" >> "$GITHUB_ENV"
 
       - name: Instalar (lockfile congelado)
         run: pnpm install --frozen-lockfile
