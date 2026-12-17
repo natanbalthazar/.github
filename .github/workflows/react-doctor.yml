@@ -1,0 +1,98 @@
+# React Doctor só no que o PR mudou. Deixa um comentário no PR (sempre o mesmo, atualizado).
+# Por padrão só avisa; com blocking: error, erro novo trava o merge.
+#
+# O app que chama precisa dar permissão de comentar:
+#   permissions: { contents: read, pull-requests: write }
+name: React Doctor
+
+on:
+  workflow_call:
+    inputs:
+      working-directory:
+        type: string
+        default: "."
+      blocking:
+        description: "'none' (só avisa) ou 'error' (erro novo falha o job)."
+        type: string
+        default: none
+      max-items:
+        description: Quantos problemas listar no comentário.
+        type: number
+        default: 15
+      react-doctor-version:
+        description: Versão fixa, para um release novo não mudar o resultado sem aviso.
+        type: string
+        default: 0.9.23
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  doctor:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+
+      - name: Analisar o que mudou
+        working-directory: ${{ inputs.working-directory }}
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          VERSION: ${{ inputs.react-doctor-version }}
+        run: |
+          npx --yes "react-doctor@$VERSION" . \
+            --scope changed \
+            --base "origin/$BASE_REF" \
+            --json --json-out "$RUNNER_TEMP/doctor.json" \
+            --no-telemetry \
+            --blocking none
+
+      - name: Comentar no PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          WORKDIR: ${{ inputs.working-directory }}
+          MAX: ${{ inputs.max-items }}
+        run: |
+          marker='<!-- react-doctor -->'
+          prefix=""; [ "$WORKDIR" != "." ] && prefix="${WORKDIR#./}/"
+          out="$RUNNER_TEMP/doctor.json"
+          total=$(jq '.summary.totalDiagnosticCount' "$out")
+          errors=$(jq '.summary.errorCount' "$out")
+          warnings=$(jq '.summary.warningCount' "$out")
+          existing=$(gh api --paginate "repos/$REPO/issues/$PR/comments" \
+            --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | head -n 1)
+
+          if [ "$total" -eq 0 ]; then
+            [ -z "$existing" ] && exit 0
+            body="$marker"$'\n'"**React Doctor:** nada novo neste PR."
+          else
+            list=$(jq -r --arg repo "$REPO" --arg sha "$SHA" --arg p "$prefix" --argjson max "$MAX" '
+              .diagnostics | sort_by(if .severity == "error" then 0 else 1 end) | .[:$max][]
+              | "- \(if .severity == "error" then "🔴" else "🟡" end) [`\(.filePath):\(.line)`](https://github.com/\($repo)/blob/\($sha)/\($p)\(.filePath)#L\(.line)) `\(.rule)`: \(.title)"' "$out")
+            more=""; [ "$total" -gt "$MAX" ] && more=$'\n'"… e mais $((total - MAX)). Rode \`npx react-doctor --scope changed --verbose\` localmente."
+            body="$marker"$'\n'"**React Doctor:** $errors erro(s) e $warnings aviso(s) novos neste PR."$'\n\n'"$list$more"
+          fi
+
+          if [ -n "$existing" ]; then
+            gh api --method PATCH "repos/$REPO/issues/comments/$existing" -f body="$body" > /dev/null
+          else
+            gh api --method POST "repos/$REPO/issues/$PR/comments" -f body="$body" > /dev/null
+          fi
+
+      - name: Travar se houver erro novo
+        if: inputs.blocking == 'error'
+        run: |
+          errors=$(jq '.summary.errorCount' "$RUNNER_TEMP/doctor.json")
+          if [ "$errors" -gt 0 ]; then echo "::error::React Doctor: $errors erro(s) novo(s)."; exit 1; fi

@@ -1,0 +1,10 @@
+# Copie para a raiz do app (pnpm 10+). Se o app for monorepo, junte com a lista `packages:`.
+
+# Só instala versões publicadas há pelo menos 3 dias:
+# dá tempo do npm derrubar um pacote malicioso antes de ele chegar aqui.
+minimumReleaseAge: 4320
+
+# Pacote novo com script de instalação faz a instalação FALHAR (em vez de só avisar).
+# Libere um a um, conscientemente, com `pnpm approve-builds`.
+strictDepBuilds: true
+onlyBuiltDependencies: []

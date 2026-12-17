@@ -1,0 +1,30 @@
+# Copie para .github/workflows/ci.yml no app.
+# Troque <SHA> pelo commit atual de natanbalthazar/.github (o Dependabot atualiza depois).
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: natanbalthazar/.github/.github/workflows/ci-node.yml@<SHA>
+
+  workflows:
+    uses: natanbalthazar/.github/.github/workflows/workflow-lint.yml@<SHA>
+
+  # Só para apps com React. Apague se não for o caso.
+  react-doctor:
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+      pull-requests: write
+    uses: natanbalthazar/.github/.github/workflows/react-doctor.yml@<SHA>

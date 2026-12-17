@@ -1,0 +1,47 @@
+# Confere os próprios workflows do repositório:
+# 1. actionlint (sintaxe, expressões, shellcheck nos `run:`)
+# 2. toda action externa fixada por SHA de 40 caracteres (nada de @v4, @main, @latest)
+name: Workflow lint
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Baixar actionlint (checksum conferido)
+        env:
+          VERSION: 1.7.12
+          SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+        run: |
+          file="actionlint_${VERSION}_linux_amd64.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$file" "https://github.com/rhysd/actionlint/releases/download/v${VERSION}/${file}"
+          echo "$SHA256  $RUNNER_TEMP/$file" | sha256sum -c -
+          tar xzf "$RUNNER_TEMP/$file" -C "$RUNNER_TEMP" actionlint
+
+      - name: actionlint
+        run: '"$RUNNER_TEMP/actionlint" -color'
+
+      - name: Actions fixadas por SHA
+        run: |
+          shopt -s nullglob
+          files=(.github/workflows/*.yml .github/workflows/*.yaml)
+          [ ${#files[@]} -eq 0 ] && exit 0
+          bad=$(grep -nE '^\s*-?\s*uses:\s*' "${files[@]}" \
+            | grep -vE 'uses:\s*\./' \
+            | grep -vE 'uses:\s*docker://' \
+            | grep -vE '@[0-9a-f]{40}(\s|$)' || true)
+          if [ -n "$bad" ]; then
+            echo "::error::Actions sem SHA fixo. Troque a tag pelo SHA do commit (ex.: uses: dono/action@<sha> # v1.2.3):"
+            echo "$bad"
+            exit 1
+          fi

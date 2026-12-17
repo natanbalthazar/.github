@@ -1,0 +1,14 @@
+# CI deste próprio repositório.
+name: Self check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  workflows:
+    uses: ./.github/workflows/workflow-lint.yml
